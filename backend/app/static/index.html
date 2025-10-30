@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Бронирование помещений — Церковь «Дерево Жизни»</title>
+  <style>
+    :root{--bg:#ffffff;--accent:#222;--wood:#D2B48C;--muted:#777}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;background:var(--bg);color:var(--accent)}
+    .app{max-width:980px;margin:18px auto;padding:18px}
+    header{display:flex;justify-content:space-between;align-items:center}
+    h1{font-size:20px;margin:0}
+    .btn{background:#111;color:#fff;padding:8px 12px;border-radius:8px;border:none}
+    .month-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:12px}
+    .day{background:#fff;padding:8px;border-radius:8px;min-height:90px;box-shadow:0 2px 6px rgba(0,0,0,0.06)}
+    .slot{padding:4px 6px;border-radius:6px;margin-top:6px;font-size:13px}
+    .legend{display:flex;gap:8px;margin-top:12px}
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.35)}
+    .card{background:#fff;padding:16px;border-radius:10px;min-width:320px}
+    label{display:block;margin-top:8px}
+    input,select,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e6e6e6}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="width:56px;height:56px;border-radius:8px;background:linear-gradient(135deg,#F5F0E6,#E7D8C3);display:flex;align-items:center;justify-content:center;border:1px solid #eee;font-weight:700;color:#111;">
+          <!-- Логотип (здесь можно заменить на <img src=\"/webapp/assets/logo.png\"> при наличии) -->
+          ДЖ
+        </div>
+        <div style="line-height:1">
+          <div style="font-size:16px;font-weight:700">Церковь «Дерево Жизни»</div>
+          <div style="font-size:13px;color:var(--muted)">Бронирование залов</div>
+        </div>
+      </div>
+      <div>
+        <select id="viewMode"><option value="month">Месяц</option><option value="day">День</option></select>
+        <button id="openBook" class="btn">Забронировать</button>
+      </div>
+    </header>
+    <div id="calendar"></div>
+    <div id="legend" class="legend"></div>
+  </div>
+
+  <footer style="text-align:center;margin:18px 0;color:var(--muted);font-size:13px">
+    © Церковь «Дерево Жизни» — Система бронирования помещений. Все права защищены.
+  </footer>
+
+  <div id="modal" class="modal">
+    <div class="card">
+      <h3>Новая бронь</h3>
+      <div id="roomsList"></div>
+      <label>Дата</label>
+      <input type="date" id="dateInput" />
+      <div style="display:flex;gap:8px;margin-top:8px;"><div style="flex:1"><label>Начало</label><select id="startTime"></select></div><div style="flex:1"><label>Окончание</label><select id="endTime"></select></div></div>
+      <label>Имя</label><input id="nameInput" />
+      <label>Цель</label><input id="purposeInput" />
+      <label>Примечания</label><textarea id="notesInput" rows="3"></textarea>
+      <label><input type="checkbox" id="recurWeekly"> Повторять еженедельно</label>
+      <label>До даты (повтор)</label><input type="date" id="recurEnd" />
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;"><button id="cancelBtn" class="btn" style="background:#888">Отмена</button><button id="saveBtn" class="btn">Сохранить</button></div>
+    </div>
+  </div>
+
+  <script>
+    const ROOMS = [
+      {key:'zal', title:'Зал', color:'#D2B48C'},
+      {key:'kafe', title:'Кафе', color:'#F5F5F5'},
+      {key:'pastorskaya', title:'Пасторская', color:'#EDEDED'},
+      {key:'detskaya', title:'Детская', color:'#FFE4E1'},
+      {key:'momroom', title:'Комната матери и ребенка', color:'#FFF8E1'},
+    ];
+
+    const calendar = document.getElementById('calendar');
+    const legend = document.getElementById('legend');
+    const viewMode = document.getElementById('viewMode');
+
+    function renderLegend(){
+      legend.innerHTML='';
+      ROOMS.forEach(r=>{const el=document.createElement('div');el.style.display='flex';el.style.gap='8px';el.innerHTML=`<div style="width:14px;height:14px;background:${r.color};border-radius:4px;border:1px solid #ddd"></div><div style="font-size:13px">${r.title}</div>`;legend.appendChild(el)})
+    }
+
+    function timeOptions(){const arr=[];for(let t=7*60;t<=21*60;t+=30){const hh=String(Math.floor(t/60)).padStart(2,'0');const mm=String(t%60).padStart(2,'0');arr.push(hh+':'+mm)}return arr}
+    function fillTimeSelects(){const s=document.getElementById('startTime'),e=document.getElementById('endTime');s.innerHTML='';e.innerHTML='';timeOptions().forEach(t=>{s.innerHTML+=`<option value="${t}">${t}</option>`;e.innerHTML+=`<option value="${t}">${t}</option>`})}
+
+    function renderMonth(){
+      calendar.innerHTML='';
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth();
+      const first = new Date(year, month, 1);
+      const last = new Date(year, month+1, 0);
+      const grid = document.createElement('div');grid.className='month-grid';
+      const startWeekDay = (first.getDay()+6)%7;
+      for(let i=0;i<startWeekDay;i++){const d=document.createElement('div');d.className='day';grid.appendChild(d)}
+      for(let d=1; d<=last.getDate(); d++){
+        const dayEl=document.createElement('div');dayEl.className='day';const h=document.createElement('h3');h.textContent=d+' '+first.toLocaleString('ru',{month:'short'});dayEl.appendChild(h);grid.appendChild(dayEl)}
+      calendar.appendChild(grid)
+    }
+
+    document.getElementById('openBook').addEventListener('click', ()=>{openModal()})
+    document.getElementById('cancelBtn').addEventListener('click', ()=>{document.getElementById('modal').style.display='none'})
+
+    function openModal(){
+      document.getElementById('modal').style.display='flex';
+      const rl=document.getElementById('roomsList');rl.innerHTML='';ROOMS.forEach(r=>{rl.innerHTML+=`<label style="display:block"><input type=checkbox value='${r.key}'/> ${r.title}</label>`});document.getElementById('dateInput').valueAsDate=new Date();fillTimeSelects()
+    }
+
+    document.getElementById('saveBtn').addEventListener('click', async ()=>{
+      const roomsEls = Array.from(document.querySelectorAll('#roomsList input[type=checkbox]:checked'));
+      if(roomsEls.length===0){alert('Выберите хотя бы одну комнату');return}
+      const room_keys = roomsEls.map(i=>i.value);
+      const date = document.getElementById('dateInput').value;
+      const start_time = document.getElementById('startTime').value;
+      const end_time = document.getElementById('endTime').value;
+      const name = document.getElementById('nameInput').value || 'Не указано';
+      const purpose = document.getElementById('purposeInput').value || '-';
+      const notes = document.getElementById('notesInput').value || '';
+      const recurWeekly = document.getElementById('recurWeekly').checked;
+      const recurEnd = document.getElementById('recurEnd').value || null;
+
+      const payload = {date: date, start_time: start_time, end_time: end_time, room_keys: room_keys, organizer_name: name, purpose: purpose, notes: notes, recur_weekly: recurWeekly, recur_end_date: recurEnd};
+
+      try{
+        const res = await fetch('/api/book', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+        if(!res.ok){const txt=await res.text();alert('Ошибка: '+txt);return}
+        alert('Бронь создана');document.getElementById('modal').style.display='none'
+      }catch(e){console.error(e);alert('Ошибка сети')}
+    })
+
+    renderLegend();renderMonth();
+  </script>
+</body>
+</html>
