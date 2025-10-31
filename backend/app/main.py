@@ -1,17 +1,16 @@
 import os
-from fastapi import FastAPI, Request, HTTPException, Depends
-from fastapi.responses import JSONResponse
+from pathlib import Path
 from fastapi.staticfiles import StaticFiles
-from datetime import datetime, date, timedelta
-from sqlalchemy.orm import Session
-from .db import Base, engine, get_db
-from .models import User, Room, Booking
-from .schemas import BookingCreate
-from .telegram_auth import verify_telegram_initdata
 
-Base.metadata.create_all(bind=engine)
-app = FastAPI()
-app.mount('/webapp', StaticFiles(directory='static', html=True), name='webapp')
+# вычислим путь к папке static относительно этого файла (backend/app/main.py)
+BASE_DIR = Path(__file__).resolve().parent  # backend/app
+STATIC_DIR = BASE_DIR / "static"
+
+if not STATIC_DIR.exists():
+    # helpful log for Render Ч покажет в логах, если путь неверный
+    raise RuntimeError(f"Static directory not found: {STATIC_DIR}")
+
+app.mount('/webapp', StaticFiles(directory=str(STATIC_DIR), html=True), name='webapp')
 
 def seed_rooms(db: Session):
     rooms = [
